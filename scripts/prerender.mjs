@@ -12,7 +12,20 @@ if (!template.includes(MARK))
   throw new Error("prerender: root placeholder not found in dist/index.html");
 
 // Untouched shell for client-rendered routes (/blog, /blog/*). See public/_redirects.
-fs.writeFileSync(path.join(dist, "app-shell.html"), template);
+// The shell is reused for /blog, /blog/* and /privacy, where each page sets its own <title>, description,
+// canonical and og:* tags (see components/Seo.jsx). Strip the home page's copies so they don't conflict:
+// a duplicate canonical pointing at "/" would mark every blog post and the privacy page as copies of the
+// home page. Tags may span several lines (the file is prettier-formatted), so match whole tags.
+const dropFromShell = [
+  /name="description"/,
+  /rel="canonical"/,
+  /property="og:(title|description|url)"/,
+  /name="twitter:(title|description)"/,
+];
+const shell = template
+  .replace(/\s*<title>[\s\S]*?<\/title>/, "")
+  .replace(/\s*<(meta|link)\b[^>]*>/g, (tag) => (dropFromShell.some((re) => re.test(tag)) ? "" : tag));
+fs.writeFileSync(path.join(dist, "app-shell.html"), shell);
 
 const { render } = await import(
   pathToFileURL(path.resolve("dist-ssr/entry-server.js")).href
