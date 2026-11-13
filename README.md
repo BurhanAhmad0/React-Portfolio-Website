@@ -47,10 +47,21 @@ A floating chat button (bottom-right) opens an assistant that answers questions 
 - Rules and limits (stays on topic, no invented facts, 500 characters per question, rate limit) are in `chat.mjs`.
 - Chat wording, welcome message and quick questions: `src/data/assistant.js`.
 
-**Setup (one time)**
-1. Create an API key at <https://console.anthropic.com/> and **set a monthly spend limit** there. The endpoint is public, so a limit protects you from surprise bills.
-2. Netlify -> Site configuration -> Environment variables -> add `ANTHROPIC_API_KEY` (optionally `CHAT_MODEL`, default `claude-haiku-5-5`, and `ALLOWED_ORIGINS` for deploy previews). Check the model name against your Anthropic console.
-3. Deploy. Until the key exists the chat shows a friendly "not available" message with your contact links.
+**Setup (one time): choose ONE AI provider**
+
+*Option A: Google Gemini (has a free tier)*
+1. Open <https://aistudio.google.com/>, sign in, click **Get API key** -> **Create API key**.
+2. Netlify -> Site configuration -> Environment variables -> add `GEMINI_API_KEY`.
+3. Optional: add `CHAT_MODEL` with the exact model name shown in AI Studio (default `gemini-3.8-flash`; model names change, so copy yours).
+
+*Option B: Anthropic*
+1. Create an API key at <https://console.anthropic.com/> and **set a monthly spend limit** there.
+2. Add `ANTHROPIC_API_KEY` in Netlify (optional `CHAT_MODEL`, default `claude-haiku-5-5`).
+
+If both keys exist, Gemini is used. Force one with `AI_PROVIDER=gemini` or `AI_PROVIDER=anthropic`.
+Then **redeploy** (Deploys -> Trigger deploy), because new variables only apply to new deploys. Until a key exists the chat shows a friendly "not available" message with your contact links.
+
+Free-tier notes: Gemini's free tier is rate limited, so a busy day can show the "not available" message. Google may use free-tier content to improve its products, so the privacy page says so. Check Google's current terms and consider paid billing for production use.
 
 **Local testing**: `yarn dev` (Vite) has no functions, so the chat shows the fallback message. To test the real chat use the Netlify CLI:
 `npm i -g netlify-cli`, create a `.env` from `.env.example`, then run `netlify dev` and open <http://localhost:8888>.

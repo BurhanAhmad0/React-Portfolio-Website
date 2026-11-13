@@ -4,7 +4,7 @@ import Seo from "../components/Seo.jsx";
 import { SITE } from "../data/profile.js";
 
 // ───────────── Edit these when your setup changes ─────────────
-const LAST_UPDATED = "10 November 2026";
+const LAST_UPDATED = "12 November 2026";
 // Set to false (and remove the AdSense script from index.html) if you stop using Google AdSense.
 const USES_ADSENSE = false;
 // ─────────────────────────────────────────────────────────────
@@ -82,9 +82,9 @@ export default function Privacy() {
             <H2>The AI assistant chat</H2>
             <p>
               If you use the portfolio assistant chat, the messages you type are
-              sent through a server function to an AI service (Anthropic), which
+              sent through a server function to an AI service (Google Gemini), which
               generates the reply. My server doesn&rsquo;t keep a copy of your
-              messages. The AI provider processes them under its own policy, and
+              messages. Google processes them under its own terms (depending on the plan I use, Google may use content sent to the Gemini API to improve its services), and
               replies can be inaccurate, so please don&rsquo;t include personal
               or sensitive details in the chat.
             </p>
@@ -132,7 +132,7 @@ export default function Privacy() {
                 <A href="https://www.netlify.com/privacy/">privacy policy</A>).
               </li>
               <li>
-                <strong>Google</strong> provides Analytics
+                <strong>Google</strong> provides Analytics, the Gemini AI model behind the assistant chat,
                 {USES_ADSENSE ? " and AdSense" : ""} (
                 <A href="https://policies.google.com/privacy">privacy policy</A>
                 ).
@@ -140,14 +140,6 @@ export default function Privacy() {
               <li>
                 <strong>Appwrite</strong> stores and serves the blog posts (
                 <A href="https://appwrite.io/privacy">privacy policy</A>).
-              </li>
-              <li>
-                <strong>Anthropic</strong> provides the AI model behind the
-                portfolio assistant chat (
-                <A href="https://www.anthropic.com/legal/privacy">
-                  privacy policy
-                </A>
-                ).
               </li>
               <li>
                 <strong>Cloudinary</strong> serves the project screenshots (

@@ -1,6 +1,6 @@
 // Serverless endpoint for the AI Portfolio Assistant: POST /api/chat
 //
-// - The AI provider's API key lives ONLY in this function's environment (ANTHROPIC_API_KEY).
+// - The AI provider's API key lives ONLY in this function's environment (GEMINI_API_KEY or ANTHROPIC_API_KEY).
 // - The system prompt and the facts the assistant may use are fixed here, on the server. The browser
 //   only sends the visitor's messages, so it cannot change the assistant's instructions.
 // - Input is validated and capped, and requests are rate limited (best effort, see README).
@@ -8,12 +8,14 @@ import knowledge from "./assistant-knowledge.mjs";
 
 export const config = { path: "/api/chat" };
 
-const API_URL = "https://api.anthropic.com/v1/messages";
 const MAX_BODY_CHARS = 12_000;
 const MAX_MESSAGES = 10;
 const MAX_USER_CHARS = 500;
 const MAX_ASSISTANT_CHARS = 1_500;
-const MAX_OUTPUT_TOKENS = 350;
+// Gemini counts its internal "thinking" tokens against this limit too, so it needs more headroom.
+const MAX_OUTPUT_TOKENS = { anthropic: 350, gemini: 1_024 };
+const DEFAULT_MODEL = { anthropic: "claude-haiku-5-5", gemini: "gemini-3.8-flash" };
+const BLOCKED_REPLY = `I can only help with questions about ${knowledge.owner.name}'s portfolio. For anything else, please contact him directly.`;
 const UPSTREAM_TIMEOUT_MS = 8_000; // Netlify's default function timeout is 10 s
 const RATE_LIMIT = { windowMs: 10 * 60 * 1000, max: 12 };
 
@@ -98,12 +100,58 @@ function cleanMessages(input) {
   return turns;
 }
 
+// ---- AI providers --------------------------------------------------------------------------------
+// Which one is used: AI_PROVIDER ("gemini" | "anthropic") if set, otherwise whichever key exists (Gemini first).
+function pickProvider() {
+  const keys = { gemini: process.env.GEMINI_API_KEY, anthropic: process.env.ANTHROPIC_API_KEY };
+  const wanted = (process.env.AI_PROVIDER || "").trim().toLowerCase();
+  const name = wanted || (keys.gemini ? "gemini" : keys.anthropic ? "anthropic" : "");
+  return keys[name] ? { name, key: keys[name], model: process.env.CHAT_MODEL || DEFAULT_MODEL[name] } : null;
+}
+
+const PROVIDERS = {
+  gemini: {
+    request({ key, model }, messages) {
+      return {
+        url: `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+        headers: { "content-type": "application/json", "x-goog-api-key": key }, // key in a header, never in the URL
+        body: {
+          system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
+          contents: messages.map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] })),
+          generationConfig: { maxOutputTokens: MAX_OUTPUT_TOKENS.gemini, temperature: 0.4 },
+        },
+      };
+    },
+    parse(data) {
+      const candidate = data?.candidates?.[0];
+      const text = (candidate?.content?.parts || []).filter((p) => typeof p.text === "string" && !p.thought).map((p) => p.text).join("").trim();
+      const blocked = Boolean(data?.promptFeedback?.blockReason) || ["SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "RECITATION"].includes(candidate?.finishReason);
+      return { text, blocked };
+    },
+    busy: (status) => status === 429 || status === 503,
+  },
+  anthropic: {
+    request({ key, model }, messages) {
+      return {
+        url: "https://api.anthropic.com/v1/messages",
+        headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
+        body: { model, max_tokens: MAX_OUTPUT_TOKENS.anthropic, system: SYSTEM_PROMPT, messages },
+      };
+    },
+    parse(data) {
+      return { text: (data?.content || []).filter((b) => b.type === "text").map((b) => b.text).join("").trim(), blocked: false };
+    },
+    busy: (status) => status === 429 || status === 529,
+  },
+};
+
 export default async function handler(req, context) {
   if (req.method !== "POST") return json(405, { error: "method_not_allowed" }, { allow: "POST" });
   if (!originAllowed(req.headers.get("origin"))) return json(403, { error: "forbidden" });
 
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) return json(503, { error: "not_configured" });
+  const provider = pickProvider();
+  if (!provider) return json(503, { error: "not_configured" });
+  const adapter = PROVIDERS[provider.name];
 
   const wait = rateLimited(clientIp(req, context));
   if (wait) return json(429, { error: "rate_limited" }, { "retry-after": String(wait) });
@@ -122,29 +170,24 @@ export default async function handler(req, context) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
   try {
-    const upstream = await fetch(API_URL, {
+    const call = adapter.request(provider, messages);
+    const upstream = await fetch(call.url, {
       method: "POST",
       signal: controller.signal,
-      headers: { "content-type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
-      body: JSON.stringify({
-        model: process.env.CHAT_MODEL || "claude-haiku-5-5",
-        max_tokens: MAX_OUTPUT_TOKENS,
-        system: SYSTEM_PROMPT,
-        messages,
-      }),
+      headers: call.headers,
+      body: JSON.stringify(call.body),
     });
 
     if (!upstream.ok) {
-      // Log only the status. Never log visitor messages or response bodies.
-      console.error(`assistant: upstream responded ${upstream.status}`);
-      if (upstream.status === 429 || upstream.status === 529) return json(503, { error: "busy" }, { "retry-after": "30" });
+      // Log only the provider and status. Never log visitor messages or response bodies.
+      console.error(`assistant: ${provider.name} responded ${upstream.status}`);
+      if (adapter.busy(upstream.status)) return json(503, { error: "busy" }, { "retry-after": "30" });
       return json(502, { error: "unavailable" });
     }
 
-    const data = await upstream.json();
-    const reply = (data?.content || []).filter((b) => b.type === "text").map((b) => b.text).join("").trim();
-    if (!reply) return json(502, { error: "unavailable" });
-    return json(200, { reply: reply.slice(0, 1_500) });
+    const { text, blocked } = adapter.parse(await upstream.json());
+    if (!text) return blocked ? json(200, { reply: BLOCKED_REPLY }) : json(502, { error: "unavailable" });
+    return json(200, { reply: text.slice(0, 1_500) });
   } catch (err) {
     if (err?.name === "AbortError") return json(504, { error: "timeout" });
     console.error("assistant: request failed", err?.name || "error");
