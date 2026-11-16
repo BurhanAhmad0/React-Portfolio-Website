@@ -1,0 +1,39 @@
+From 349b8fb02f32efd8444df1ea2767eb252c7a0032 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 13 Nov 2026 14:49:16 +0000
+Subject: [PATCH] Fix duplicate canonical/description on /blog, /blog/* and
+ /privacy (strip home tags from the shared app shell)
+
+---
+ scripts/prerender.mjs | 15 ++++++++++++++-
+ 1 file changed, 14 insertions(+), 1 deletion(-)
+
+diff --git a/scripts/prerender.mjs b/scripts/prerender.mjs
+index 7b036e3..5ef3073 100644
+--- a/scripts/prerender.mjs
++++ b/scripts/prerender.mjs
+@@ -12,7 +12,20 @@ if (!template.includes(MARK))
+   throw new Error("prerender: root placeholder not found in dist/index.html");
+ 
+ // Untouched shell for client-rendered routes (/blog, /blog/*). See public/_redirects.
+-fs.writeFileSync(path.join(dist, "app-shell.html"), template);
++// The shell is reused for /blog, /blog/* and /privacy, where each page sets its own <title>, description,
++// canonical and og:* tags (see components/Seo.jsx). Strip the home page's copies so they don't conflict:
++// a duplicate canonical pointing at "/" would mark every blog post and the privacy page as copies of the
++// home page. Tags may span several lines (the file is prettier-formatted), so match whole tags.
++const dropFromShell = [
++  /name="description"/,
++  /rel="canonical"/,
++  /property="og:(title|description|url)"/,
++  /name="twitter:(title|description)"/,
++];
++const shell = template
++  .replace(/\s*<title>[\s\S]*?<\/title>/, "")
++  .replace(/\s*<(meta|link)\b[^>]*>/g, (tag) => (dropFromShell.some((re) => re.test(tag)) ? "" : tag));
++fs.writeFileSync(path.join(dist, "app-shell.html"), shell);
+ 
+ const { render } = await import(
+   pathToFileURL(path.resolve("dist-ssr/entry-server.js")).href
+-- 
+2.43.0
+
