@@ -6,7 +6,7 @@ export const SITE = {
   name: "Burhan Ahmad",
   url: "https://burhanahmad.netlify.app",
   role: "Full-Stack Web Developer",
-  email: "ahmadburhan3829@gmail.com",
+  email: "burhanahmad.contact@gmail.com",
   location: "Pakistan",
 };
 
@@ -20,10 +20,10 @@ export const mailtoUrl = (subject = "Project inquiry", body = "") =>
 
 export const LINKS = {
   github: "https://github.com/BurhanAhmad0",
-  linkedin: "https://www.linkedin.com/in/burhan-developer/",
+  linkedin: "https://www.linkedin.com/in/burhan-ahmad-dev/",
   fiverr:
     "https://www.fiverr.com/ahmadburhan153/be-your-react-js-node-js-developer-and-integrate-apis-to-website-applications",
-  resume: "/resume/Burhan%20ahmad.pdf",
+  resume: "/resume/Burhan%20Ahmad%20Resume.pdf",
 };
 
 export const NAV = [
