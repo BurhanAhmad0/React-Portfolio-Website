@@ -1,6 +1,6 @@
 // Serverless endpoint for the AI Portfolio Assistant: POST /api/chat
 //
-// - The AI provider's API key lives ONLY in this function's environment (GEMINI_API_KEY or ANTHROPIC_API_KEY).
+// - The AI provider's API key lives ONLY in this function's environment (GEMINI_API_KEY).
 // - The system prompt and the facts the assistant may use are fixed here, on the server. The browser
 //   only sends the visitor's messages, so it cannot change the assistant's instructions.
 // - Input is validated and capped, and requests are rate limited (best effort, see README).
@@ -13,8 +13,8 @@ const MAX_MESSAGES = 10;
 const MAX_USER_CHARS = 500;
 const MAX_ASSISTANT_CHARS = 1_500;
 // Gemini counts its internal "thinking" tokens against this limit too, so it needs more headroom.
-const MAX_OUTPUT_TOKENS = { anthropic: 350, gemini: 1_024 };
-const DEFAULT_MODEL = { anthropic: "claude-haiku-5-5", gemini: "gemini-3.8-flash" };
+const MAX_OUTPUT_TOKENS = 1_024;
+const DEFAULT_MODEL = "gemini-3.8-flash";
 const BLOCKED_REPLY = `I can only help with questions about ${knowledge.owner.name}'s portfolio. For anything else, please contact him directly.`;
 const UPSTREAM_TIMEOUT_MS = 8_000; // Netlify's default function timeout is 10 s
 const RATE_LIMIT = { windowMs: 10 * 60 * 1000, max: 12 };
@@ -100,17 +100,13 @@ function cleanMessages(input) {
   return turns;
 }
 
-// ---- AI providers --------------------------------------------------------------------------------
-// Which one is used: AI_PROVIDER ("gemini" | "anthropic") if set, otherwise whichever key exists (Gemini first).
+// ---- Gemini --------------------------------------------------------------------------------------
 function pickProvider() {
-  const keys = { gemini: process.env.GEMINI_API_KEY, anthropic: process.env.ANTHROPIC_API_KEY };
-  const wanted = (process.env.AI_PROVIDER || "").trim().toLowerCase();
-  const name = wanted || (keys.gemini ? "gemini" : keys.anthropic ? "anthropic" : "");
-  return keys[name] ? { name, key: keys[name], model: process.env.CHAT_MODEL || DEFAULT_MODEL[name] } : null;
+  const key = process.env.GEMINI_API_KEY;
+  return key ? { key, model: process.env.CHAT_MODEL || DEFAULT_MODEL } : null;
 }
 
-const PROVIDERS = {
-  gemini: {
+const PROVIDER = {
     request({ key, model }, messages) {
       return {
         url: `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
@@ -118,7 +114,7 @@ const PROVIDERS = {
         body: {
           system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
           contents: messages.map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] })),
-          generationConfig: { maxOutputTokens: MAX_OUTPUT_TOKENS.gemini, temperature: 0.4 },
+          generationConfig: { maxOutputTokens: MAX_OUTPUT_TOKENS, temperature: 0.4 },
         },
       };
     },
@@ -129,20 +125,6 @@ const PROVIDERS = {
       return { text, blocked };
     },
     busy: (status) => status === 429 || status === 503,
-  },
-  anthropic: {
-    request({ key, model }, messages) {
-      return {
-        url: "https://api.anthropic.com/v1/messages",
-        headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
-        body: { model, max_tokens: MAX_OUTPUT_TOKENS.anthropic, system: SYSTEM_PROMPT, messages },
-      };
-    },
-    parse(data) {
-      return { text: (data?.content || []).filter((b) => b.type === "text").map((b) => b.text).join("").trim(), blocked: false };
-    },
-    busy: (status) => status === 429 || status === 529,
-  },
 };
 
 export default async function handler(req, context) {
@@ -151,7 +133,7 @@ export default async function handler(req, context) {
 
   const provider = pickProvider();
   if (!provider) return json(503, { error: "not_configured" });
-  const adapter = PROVIDERS[provider.name];
+  const adapter = PROVIDER;
 
   const wait = rateLimited(clientIp(req, context));
   if (wait) return json(429, { error: "rate_limited" }, { "retry-after": String(wait) });
@@ -180,7 +162,7 @@ export default async function handler(req, context) {
 
     if (!upstream.ok) {
       // Log only the provider and status. Never log visitor messages or response bodies.
-      console.error(`assistant: ${provider.name} responded ${upstream.status}`);
+      console.error(`assistant: Gemini responded ${upstream.status}`);
       if (adapter.busy(upstream.status)) return json(503, { error: "busy" }, { "retry-after": "30" });
       return json(502, { error: "unavailable" });
     }
