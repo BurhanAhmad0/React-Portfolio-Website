@@ -6,13 +6,13 @@ export default {
     "location": "Pakistan"
   },
   "contact": {
-    "email": "ahmadburhan3829@gmail.com",
+    "email": "burhanahmad.contact@gmail.com",
     "whatsapp": "https://wa.me/923288120830",
-    "linkedin": "https://www.linkedin.com/in/burhan-developer/",
+    "linkedin": "https://www.linkedin.com/in/burhan-ahmad-dev/",
     "github": "https://github.com/BurhanAhmad0",
     "fiverr": "https://www.fiverr.com/ahmadburhan153/be-your-react-js-node-js-developer-and-integrate-apis-to-website-applications",
     "contactForm": "https://burhanahmad.netlify.app/#contact",
-    "resume": "https://burhanahmad.netlify.app/resume/Burhan%20ahmad.pdf",
+    "resume": "https://burhanahmad.netlify.app/resume/Burhan%20Ahmad%20Resume.pdf",
     "website": "https://burhanahmad.netlify.app"
   },
   "facts": {
